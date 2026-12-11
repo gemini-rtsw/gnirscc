@@ -15,12 +15,21 @@
 #
 # Trees come from $GNIRSCC_BUILDENV (see MIGRATION-PLAN.md "Trees staged"):
 #   root/usr/software/...  root/gemini/...  toolchain/gnu-tools.tor2_2-m68k-rhel5.tgz
+# gnirs-is also needs a gnirsis-config checkout (its focus tables and git
+# history), from $GNIRSIS_CONFIG; its HEAD is what the package ships.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BUILDENV="${GNIRSCC_BUILDENV:-$HOME/work/gnirscc-buildenv}"
+CFGREPO="${GNIRSIS_CONFIG:-$HOME/work/gnirsis-config}"
 OUT="$HERE/out"
 SPECS="${*:-gem-vxworks52-linux gem-epics3122gem5 gem5-deplibs gem5-epics-runtime gnirs-is}"
+case " $SPECS " in *" gnirs-is "*)
+    git -C "$CFGREPO" rev-parse --verify -q HEAD >/dev/null \
+        || { echo "ERROR: $CFGREPO is not a gnirsis-config checkout (set GNIRSIS_CONFIG)" >&2; exit 1; }
+    [ -z "$(git -C "$CFGREPO" status --porcelain)" ] \
+        || { echo "ERROR: $CFGREPO has uncommitted changes; commit them first" >&2; exit 1; } ;;
+esac
 rm -rf "$OUT" && mkdir -p "$OUT"
 
 echo "3ea24b7322d815ec1e8f438ee5faf3ce00cbd4219574ed23621858728376fc7e  $BUILDENV/toolchain/gnu-tools.tor2_2-m68k-rhel5.tgz" \
@@ -31,11 +40,12 @@ docker run --rm -i \
     -v "$BUILDENV/root/gemini:/trees/gemini:ro" \
     -v "$BUILDENV/toolchain:/trees/toolchain:ro" \
     -v "$HERE:/specs:ro" \
+    -v "$CFGREPO:/cfgrepo:ro" \
     -v "$OUT:/out" \
     -e SPECS="$SPECS" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     rockylinux:9 bash -s <<'EOF'
 set -euo pipefail
-dnf install -y -q rpm-build >/dev/null 2>&1
+dnf install -y -q rpm-build git >/dev/null 2>&1
 for s in $SPECS; do
     echo "==== $s"
     rpmbuild -bb --quiet --define "trees /trees" --define "_rpmdir /out" /specs/$s.spec
